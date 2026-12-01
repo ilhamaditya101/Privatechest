@@ -5,12 +5,10 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
-import org.bukkit.block.Chest;
 import org.bukkit.block.DoubleChest;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -25,7 +23,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.*;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 public final class PrivateChest extends JavaPlugin implements Listener {
     private final Map<String, UUID> claims = new HashMap<>();
@@ -66,8 +66,7 @@ public final class PrivateChest extends JavaPlugin implements Listener {
                 try {
                     claims.put(key, UUID.fromString(owner));
                     claimSlots.put(key, data.getInt("slots." + key, 0));
-                }
-                catch (IllegalArgumentException ignored) {
+                } catch (IllegalArgumentException ignored) {
                     getLogger().warning("Invalid owner UUID for chest key " + key);
                 }
             }
@@ -80,8 +79,11 @@ public final class PrivateChest extends JavaPlugin implements Listener {
             data.set("claims." + entry.getKey(), entry.getValue().toString());
             data.set("slots." + entry.getKey(), claimSlots.getOrDefault(entry.getKey(), 0));
         }
-        try { data.save(dataFile); }
-        catch (IOException e) { getLogger().severe("Could not save data.yml: " + e.getMessage()); }
+        try {
+            data.save(dataFile);
+        } catch (IOException e) {
+            getLogger().severe("Could not save data.yml: " + e.getMessage());
+        }
     }
 
     private String color(String input) {
@@ -89,7 +91,8 @@ public final class PrivateChest extends JavaPlugin implements Listener {
     }
 
     private void msg(CommandSender sender, String key) {
-        sender.sendMessage(color(messages.getString("prefix", "") + messages.getString(key, "&cMissing message: " + key)));
+        sender.sendMessage(color(messages.getString("prefix", "") +
+                messages.getString(key, "&cMissing message: " + key)));
     }
 
     private String key(Location location) {
@@ -99,7 +102,8 @@ public final class PrivateChest extends JavaPlugin implements Listener {
 
     private Location targetedChest(Player player) {
         Block block = player.getTargetBlockExact(5);
-        if (block == null || (block.getType() != Material.CHEST && block.getType() != Material.TRAPPED_CHEST)) return null;
+        if (block == null || (block.getType() != Material.CHEST &&
+                block.getType() != Material.TRAPPED_CHEST)) return null;
         return block.getLocation();
     }
 
@@ -125,9 +129,15 @@ public final class PrivateChest extends JavaPlugin implements Listener {
                 msg(player, "usage");
                 return true;
             }
+
             int slot;
-            try { slot = Integer.parseInt(args[1]); }
-            catch (NumberFormatException ex) { msg(player, "slot-invalid"); return true; }
+            try {
+                slot = Integer.parseInt(args[1]);
+            } catch (NumberFormatException ex) {
+                msg(player, "slot-invalid");
+                return true;
+            }
+
             if (slot < 1 || slot > 2) {
                 msg(player, "slot-invalid");
                 return true;
@@ -138,14 +148,14 @@ public final class PrivateChest extends JavaPlugin implements Listener {
                 msg(player, "look-at-chest");
                 return true;
             }
+
             String targetKey = key(target);
             if (claims.containsKey(targetKey)) {
                 msg(player, "already-claimed");
                 return true;
             }
 
-            int count = ownedCount(player.getUniqueId());
-            if (count >= 2) {
+            if (ownedCount(player.getUniqueId()) >= 2) {
                 msg(player, "slot-limit");
                 return true;
             }
@@ -157,11 +167,14 @@ public final class PrivateChest extends JavaPlugin implements Listener {
                     return true;
                 }
             }
+
             claims.put(targetKey, player.getUniqueId());
             claimSlots.put(targetKey, slot);
             saveClaims();
+
             player.sendMessage(color(messages.getString("prefix", "") +
-                    messages.getString("claimed", "&aClaimed slot %slot%.").replace("%slot%", String.valueOf(slot))));
+                    messages.getString("claimed", "&aClaimed slot %slot%.")
+                            .replace("%slot%", String.valueOf(slot))));
             return true;
         }
 
@@ -171,6 +184,7 @@ public final class PrivateChest extends JavaPlugin implements Listener {
                 msg(player, "look-at-chest");
                 return true;
             }
+
             String targetKey = key(target);
             UUID owner = claims.get(targetKey);
             if (owner == null) {
@@ -181,6 +195,7 @@ public final class PrivateChest extends JavaPlugin implements Listener {
                 msg(player, "not-owner");
                 return true;
             }
+
             claims.remove(targetKey);
             claimSlots.remove(targetKey);
             saveClaims();
@@ -199,27 +214,37 @@ public final class PrivateChest extends JavaPlugin implements Listener {
 
     private Location locationOfHolder(InventoryHolder holder) {
         if (holder instanceof BlockState state) return state.getLocation();
+
         if (holder instanceof DoubleChest doubleChest) {
             InventoryHolder left = doubleChest.getLeftSide();
             InventoryHolder right = doubleChest.getRightSide();
-            Location l = left instanceof BlockState s ? s.getLocation() : null;
-            Location r = right instanceof BlockState s ? s.getLocation() : null;
-            if (l != null && ownerOf(l) != null) return l;
-            if (r != null && ownerOf(r) != null) return r;
+            Location leftLocation = left instanceof BlockState state ? state.getLocation() : null;
+            Location rightLocation = right instanceof BlockState state ? state.getLocation() : null;
+
+            if (leftLocation != null && ownerOf(leftLocation) != null) return leftLocation;
+            if (rightLocation != null && ownerOf(rightLocation) != null) return rightLocation;
         }
         return null;
     }
 
+    // Only inventories whose chest location is actually registered as private are protected.
+    // Public chests are therefore not treated as private by hopper protection.
     private boolean isProtectedInventory(Inventory inventory) {
-        return inventory != null && inventory.getHolder() != null &&
-                locationOfHolder(inventory.getHolder()) != null;
+        if (inventory == null || inventory.getHolder() == null) {
+            return false;
+        }
+
+        Location location = locationOfHolder(inventory.getHolder());
+        return location != null && ownerOf(location) != null;
     }
 
     @EventHandler
     public void onOpen(InventoryOpenEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
+
         Location chestLocation = locationOfHolder(event.getInventory().getHolder());
         if (chestLocation == null) return;
+
         UUID owner = ownerOf(chestLocation);
         if (owner != null && !owner.equals(player.getUniqueId())) {
             event.setCancelled(true);
@@ -232,11 +257,13 @@ public final class PrivateChest extends JavaPlugin implements Listener {
         Location location = event.getBlock().getLocation();
         UUID owner = ownerOf(location);
         if (owner == null) return;
+
         if (!owner.equals(event.getPlayer().getUniqueId())) {
             event.setCancelled(true);
             msg(event.getPlayer(), "chest-broken");
             return;
         }
+
         claims.remove(key(location));
         claimSlots.remove(key(location));
         saveClaims();
@@ -245,6 +272,7 @@ public final class PrivateChest extends JavaPlugin implements Listener {
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
         if (event.getClickedBlock() == null) return;
+
         UUID owner = ownerOf(event.getClickedBlock().getLocation());
         if (owner != null && !owner.equals(event.getPlayer().getUniqueId())) {
             event.setCancelled(true);
@@ -254,7 +282,8 @@ public final class PrivateChest extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onHopperMove(InventoryMoveItemEvent event) {
-        if (isProtectedInventory(event.getSource()) || isProtectedInventory(event.getDestination())) {
+        if (isProtectedInventory(event.getSource()) ||
+                isProtectedInventory(event.getDestination())) {
             event.setCancelled(true);
         }
     }
