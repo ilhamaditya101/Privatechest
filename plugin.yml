@@ -1,0 +1,11 @@
+name: PrivateChest
+version: 1.0.0
+main: com.havoc.privatechest.PrivateChest
+api-version: '1.20'
+author: Havoc
+description: Simple two-slot private chest protection.
+commands:
+  privatechest:
+    description: Manage your private chests.
+    usage: /privatechest <claim 1|2|delete>
+    aliases: [pc]
